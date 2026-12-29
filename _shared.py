@@ -22,8 +22,9 @@ from __future__ import annotations
 import time
 from typing import Any
 
-# Set by register(ctx); read by the dashboard REST half.
-ctx = None
+# Set by register(ctx); read by the dashboard REST half. Kept when an update
+# re-executes this file into the live module, so REST does not fall back to 503.
+ctx = globals().get("ctx")
 
 PLUGIN_ID = "selection-explainer-hermes"
 MAX_SELECTION_CHARS = 600          # cap like the reference extension

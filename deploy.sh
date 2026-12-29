@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Deploy the plugin package into the default profile's plugins root.
-# Usage: ./deploy.sh [--remove] [--all-profiles]
+# Usage: ./deploy.sh [--all-profiles]
 #
 #   (no args)        deploy to the launch profile's root (~/.hermes/plugins/)
 #   --all-profiles   ALSO deploy into every ~/.hermes/profiles/<p>/plugins/
 #                    and enable the plugin on each profile.
-#   --remove         remove the default-profile install only.
+#
+# Uninstalling is the CLI's job, not this script's (a dev helper must never
+# rm -rf under $HOME — the plugin-guard install scan flags that as a
+# destructive critical and blocks every repo update):
+#   hermes plugins remove selection-explainer-hermes        # default profile
+#   hermes -p <profile> plugins remove selection-explainer-hermes
 #
 # Why --all-profiles exists: one gateway multiplexes every profile and mounts
 # the Python half PER PROFILE (from that profile's own plugins root, gated by
@@ -27,8 +32,9 @@ deploy_into() {  # deploy_into <dest-dir>
 
 case "${1:-}" in
   --remove)
-    rm -rf "$HOME/.hermes/plugins/$ID"
-    echo "removed $HOME/.hermes/plugins/$ID"
+    echo "deploy.sh no longer removes installs — use the official uninstall:"
+    echo "  hermes plugins remove $ID                 # default profile"
+    echo "  hermes -p <profile> plugins remove $ID"
     exit 0
     ;;
   --all-profiles)

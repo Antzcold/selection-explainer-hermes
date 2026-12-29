@@ -20,6 +20,7 @@ Routes:
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import logging
 import sys
@@ -33,22 +34,44 @@ _log = logging.getLogger(__name__)
 router = APIRouter()
 
 PLUGIN_ID = "selection-explainer-hermes"
-_SHARED_KEY = "selection_explainer_hermes_shared"
+_SHARED_KEY_BASE = "selection_explainer_hermes_shared"
+
+
+def _shared_path() -> Path:
+    return Path(__file__).resolve().parent.parent / "_shared.py"
 
 
 def _shared() -> Any:
-    mod = sys.modules.get(_SHARED_KEY)
-    if mod is not None:
-        return mod
-    path = Path(__file__).resolve().parent.parent / "_shared.py"
-    spec = importlib.util.spec_from_file_location(_SHARED_KEY, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[_SHARED_KEY] = mod
+    """The bridge module for THIS package copy, refreshed when its file changes.
+
+    Per-dir sys.modules key (every profile's copy on a multiplexed gateway is
+    its own module) plus an (mtime, size) stamp so a plugin update re-executes
+    the bridge into the SAME module object — see ``../__init__.py``.
+    """
+    path = _shared_path()
     try:
+        stamp = (path.stat().st_mtime_ns, path.stat().st_size)
+    except OSError:
+        stamp = None
+    key = f"{_SHARED_KEY_BASE}_{hashlib.sha256(str(path.parent).encode()).hexdigest()[:12]}"
+    mod = sys.modules.get(key)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(key, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
+        mod.__dict__["_shared_stamp"] = stamp
+        return mod
+    if stamp is not None and getattr(mod, "_shared_stamp", None) != stamp:
+        # The package updated on disk: re-execute into the same module object
+        # (register(ctx) re-fills ctx on the registration that follows).
+        spec = importlib.util.spec_from_file_location(key, path)
         spec.loader.exec_module(mod)
-    except BaseException:
-        sys.modules.pop(_SHARED_KEY, None)
-        raise
+        mod.__dict__["_shared_stamp"] = stamp
     return mod
 
 
