@@ -15,6 +15,24 @@ provider switches automatically. Every call is audited (`purpose:
 selection-explainer-hermes.explain`) and redacted for secrets before it
 leaves the machine.
 
+## Two backend surfaces (v0.2.0)
+
+- **Plugin RPC `plugin.selection-explainer-hermes.explain`** — the primary
+  surface the desktop half calls via `host.request`. Since Hermes 1.1.x the
+  gateway serves plugin RPC methods **from the calling profile's own
+  registry**, and the handler closes over that profile's `ctx`, so every
+  window's card answers with **that profile's active model**.
+- **REST `POST /api/plugins/selection-explainer-hermes/explain`**
+  (`dashboard/plugin_api.py`) — kept for the web dashboard and older apps.
+  Caveat since Hermes 1.1.x: the in-process mounted router only carries the
+  live `register(ctx)` bridge for the **launch profile's** scope; requests
+  scoped to any other profile answer `503 register(ctx) has not run in this
+  process` (the 1.1 plugin-isolation rework, merged 2026-12-22). Do not build
+  new profile-crossing flows on this surface — use the RPC method.
+
+The explain core (prompts, caps, redaction, the `ctx.llm` call) lives once in
+`_shared.py` and is shared by both surfaces.
+
 ## What you get
 
 - **Auto-chip**: highlight text anywhere in the app window (chat, files,

@@ -3,8 +3,10 @@
 // Hermes desktop app: an action chip appears next to selected text anywhere in
 // the app window; clicking it opens a floating mini-assistant card that explains
 // the selection and answers follow-ups. Explanations come from the plugin's
-// Python half via ctx.rest → /api/plugins/selection-explainer-hermes/explain,
-// which calls ctx.llm with host-owned credentials (the user's active model).
+// Python half via host.request → plugin.selection-explainer-hermes.explain
+// (the gateway serves that RPC method from the calling profile's registry, so
+// each window answers with its own profile's active model). Older apps without
+// host.request fall back to ctx.rest → /api/plugins/<id>/explain.
 //
 // Plain ESM, loaded uncompiled. The chip/card UI is plain DOM (like the
 // extension original); palette, keybind and the statusbar chip use the SDK.
@@ -281,6 +283,21 @@ function createController(ctx) {
     if (!sel.trim()) {
       host.notify({ kind: 'error', message: 'Selection Explainer: no selection captured — reselect the text and try again.' })
       throw new Error('empty selection')
+    }
+    // RPC path (Hermes ≥1.1): the gateway serves plugin.<id>.explain from the
+    // CALLING profile's registry, so every window's card answers with that
+    // profile's active model — no 503 on windows whose profile differs from
+    // the backend's launch profile. Falls back to the REST route for older
+    // apps without host.request, and for a Python half too old to register
+    // the RPC method (JSON-RPC -32601 unknown_method): there the REST route
+    // serves the launch profile's scope.
+    if (typeof host.request === 'function') {
+      try {
+        return await host.request(`plugin.${ID}.explain`, payload)
+      } catch (rpcErr) {
+        const why = `${rpcErr?.message || ''} ${rpcErr?.code || ''} ${rpcErr?.data?.reason || ''}`
+        if (!/-32601|unknown_method|method not found/i.test(why)) throw rpcErr
+      }
     }
     return ctx.rest('/explain', { method: 'POST', body: payload })
   }
